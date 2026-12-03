@@ -9,7 +9,7 @@ from backports.zoneinfo import ZoneInfo
 # for debug printing
 from pprint import pprint
 
-def parse_pdf_roster(pdf_path, target_name):
+def parse_pdf_roster(pdf_path, target_name, verbose=False):
     extracted_events = []
     
     # Complete list of expected columns
@@ -22,7 +22,9 @@ def parse_pdf_roster(pdf_path, target_name):
     local_tz = ZoneInfo("Australia/Sydney")
 
     with pdfplumber.open(pdf_path) as pdf:
-        pprint(f"Opened PDF '{pdf_path}' with {len(pdf.pages)} pages.")
+        if verbose:
+            pprint(f"Opened PDF '{pdf_path}' with {len(pdf.pages)} pages.")
+
         for page_num, page in enumerate(pdf.pages, 1):
             words = page.extract_words(
                 x_tolerance=3, 
@@ -31,7 +33,8 @@ def parse_pdf_roster(pdf_path, target_name):
             )
             
             if not words:
-                pprint(f"Page {page_num}: No words found.")
+                if verbose:
+                    pprint(f"Page {page_num}: No words found.")
                 continue
 
             # Group individual word tokens into text lines based on vertical 'top' coordinate
@@ -126,18 +129,22 @@ def parse_pdf_roster(pdf_path, target_name):
                             row_data[best_header] = seg["text"].strip()
 
                 if not any(row_data.values()):
-                    pprint(f"Page {page_num}: Skipping blank row.")
+                    if verbose:
+                        pprint(f"Page {page_num}: Skipping blank row.")
                     continue
                 raw_rows.append(row_data)
 
-            pprint("Page {}: Raw rows:".format(page_num))
-            pprint(raw_rows)  # Debug: Print the cleaned and filled rows for verification
-            
+            if verbose:
+                pprint("Page {}: Raw rows:".format(page_num))
+                pprint(raw_rows)  # Debug: Print the cleaned and filled rows for verification
+
             # Clean up and propagate dates/times across multi-row allocations
             # There are 3 rows per service, but only the middle row has the date/time. 
             
             # Forward pass, the get the missing rows below the date/time row
-            pprint("Fill missing dates, forward pass")
+            if verbose:
+                pprint("Fill missing dates, forward pass")
+
             current_date = None
             current_time = None
             
@@ -146,10 +153,12 @@ def parse_pdf_roster(pdf_path, target_name):
                     current_date = raw_rows[i]["Date"]
                 if raw_rows[i].get("Time"):
                     current_time = raw_rows[i]["Time"]
-                pprint(f"Row {i} - Date: {raw_rows[i].get('Date')}")
-            
+                if verbose:
+                    pprint(f"Row {i} - Date: {raw_rows[i].get('Date')}")
+
                 if not raw_rows[i].get("Date") and current_date:
-                    pprint(f"Row {i} - Filling missing Date with: {current_date}")
+                    if verbose:
+                        pprint(f"Row {i} - Filling missing Date with: {current_date}")
                     raw_rows[i]["Date"] = current_date
                     current_date = None  # Reset after filling to avoid overwriting future rows
                 if not raw_rows[i].get("Time") and current_time:
@@ -157,7 +166,9 @@ def parse_pdf_roster(pdf_path, target_name):
                     current_time = None  # Reset after filling to avoid overwriting future rows
 
             # Reverse pass, to fill the missing rows above the date/time row
-            pprint("Fill missing dates, reverse pass")
+            if verbose:
+                pprint("Fill missing dates, reverse pass")
+
             current_date = None
             current_time = None
             
@@ -166,18 +177,21 @@ def parse_pdf_roster(pdf_path, target_name):
                     current_date = raw_rows[i]["Date"]
                 if raw_rows[i].get("Time"):
                     current_time = raw_rows[i]["Time"]
-                pprint(f"Row {i} - Date: {raw_rows[i].get('Date')}")
+                if verbose:
+                    pprint(f"Row {i} - Date: {raw_rows[i].get('Date')}")
 
                 if not raw_rows[i].get("Date") and current_date:
-                    pprint(f"Row {i} - Filling missing Date with: {current_date}")
+                    if verbose:
+                        pprint(f"Row {i} - Filling missing Date with: {current_date}")
                     raw_rows[i]["Date"] = current_date
                     current_date = None  # Reset after filling to avoid overwriting future rows
                 if not raw_rows[i].get("Time") and current_time:
                     raw_rows[i]["Time"] = current_time
                     current_time = None  # Reset after filling to avoid overwriting future rows
 
-            pprint(f"Page {page_num}: Cleaned and filled rows:")
-            pprint(raw_rows)  # Debug: Print the cleaned and filled rows for verification
+            if verbose:
+                pprint(f"Page {page_num}: Cleaned and filled rows:")
+                pprint(raw_rows)  # Debug: Print the cleaned and filled rows for verification
 
             # Filter and process rows matching the target name
             for row in raw_rows:
@@ -253,6 +267,7 @@ def main():
     parser = argparse.ArgumentParser(description="Extract roster from pdf.")
     parser.add_argument("-i", "--input", required=True, help="Path to raw roster PDF file")
     parser.add_argument("-n", "--name", required=True, help="Target name to isolate")
+    parser.add_argument("-v", "--verbose", action="store_true", help="Enable verbose debug output")
     args = parser.parse_args()
 
     if not os.path.exists(args.input):
@@ -277,7 +292,7 @@ def main():
         event.end = shift["end"]
         event.description = shift["description"]
         c.events.add(event)
-        print(f"Mapped: {event.name} on {shift['start'].strftime('%d/%m/%Y %I:%M %p')}")
+        print(f"{shift['start'].strftime('%Y-%m-%d %H:%M:%S')}: {event.description}")
 
     with open(output_ics, "w") as f:
         f.writelines(c.serialize_iter())
